@@ -12,6 +12,10 @@
 <textarea id=quote aria-label="Quote or post" rows=4 placeholder="Type or paste a quote in English or বাংলা"></textarea>
 <small>Drop TXT or Markdown files here. Separate posts with a line containing only ---</small>
 <input id=author aria-label=Attribution placeholder="Author or source (optional)" style="margin-top:9px">
+<div class=row><label for=startNo>Start at · পোস্ট নম্বর</label><strong id=numberNow class=push style="color:#5742cd" aria-live=polite></strong></div>
+<div class=row><input id=startNo inputmode=numeric value="01" placeholder="Off" style="width:30%"><select id=digits aria-label="Post number language" style="min-width:0;flex:1"><option value=auto>Auto · #01 / #০১</option><option value=en>English · #01</option><option value=bn>বাংলা · #০১</option></select></div>
+<small id=numHelp>Counts up with each post. Clear to hide.</small>
+<button id=resume hidden style="margin-top:6px;padding:5px 10px;color:#5742cd"></button>
 <hr><div class=row><h2>Choose a style</h2><button id=shuffle class=push>↻ Next style</button></div>
 <div class=row id=filters><button class=active>All 16</button><button>New 10</button><button>Original 6</button></div><div class=templates id=styles></div>
 <details open><summary>Typography & layout</summary>
@@ -78,6 +82,45 @@ logo.src=prefs.src||original
 function banglaFont(i){
  return $('bnfont').value||['NotoB','Hind','NotoB','Bangla','Baloo','Hind','Bangla','Galada','Baloo','Hind','NotoB','NotoB','Galada','Baloo','NotoB','Hind'][i]
 }
+function firstNumber(){
+ const v=$('startNo').value.trim().replace(/^#\s*/,'').replace(/[০-৯]/g,d=>String(d.charCodeAt(0)-2534))
+ if(!$('startNo').value.trim())return null
+ return /^\d{1,8}$/.test(v)&&Number(v)>0?Number(v):NaN
+}
+function numbered(post,i){
+ let start=firstNumber()
+ if(!start||i<0)return ''
+ const bn=$('digits').value==='bn'||($('digits').value==='auto'&&isBangla(post))
+ let v=String(start+i).padStart(2,'0')
+ return '#'+(bn?v.replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[+d]):v)
+}
+function stamp(c,label,index,wide,story){
+ c.save()
+ const height=wide?58:76, y=story?254:wide?43:67
+ c.font='700 '+(wide?37:48)+'px Bangla,Space,Arial,sans-serif'
+ const metrics=c.measureText(label),w=Math.ceil(metrics.width)+(wide?42:54)
+ const left=[8,14,15].includes(index)
+ const x=left?(index===14?140:112):1080-w-(index===13?95:74)
+ const dark=[0,3,5,6,10,15].includes(index)
+ c.beginPath();c.roundRect(x,y,w,height,height/2)
+ c.fillStyle=dark?'#fff7df':'#151931';c.fill()
+ c.lineWidth=2;c.strokeStyle=dark?'#efbd56':'#ffffffc9';c.stroke()
+ c.fillStyle=dark?'#151931':'#fffaf0'
+ c.textAlign='center';c.textBaseline='alphabetic'
+ c.fillText(label,x+w/2,y+height/2+(metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2)
+ c.restore()
+ return y+height+(wide?14:25)
+}
+function resumeHint(){
+ let next
+ try{next=localStorage.getItem('relay-next-post')}catch{}
+ $('resume').hidden=!next
+ if(next)$('resume').textContent='Continue from #'+String(next).padStart(2,'0')
+}
+$('resume').onclick=()=>{try{$('startNo').value=localStorage.getItem('relay-next-post')||'';render()}catch{}}
+$('startNo').oninput=$('digits').onchange=()=>render()
+resumeHint()
+
 function draw(canvas,index,post,mini=false,dimensions=$('size').value){
  const [w,h]=mini?[540,340]:dimensions.split(',').map(Number)
  canvas.width=w;canvas.height=h
@@ -192,7 +235,7 @@ function draw(canvas,index,post,mini=false,dimensions=$('size').value){
  panel(82,54,935,end-42,60,'#112f3c')
  panel(70,40,935,end-40,60,'#fffef9',ink,6)
  c.beginPath();c.moveTo(147,end-10);c.lineTo(105,end+47);c.lineTo(253,end-10);c.fillStyle='#fffef9';c.fill()
- for(let i=0;i<3;i++)circle(845+i*35,87,10,['#ef7665','#f3b540','#20a092'][i])
+ if(mini||!firstNumber())for(let i=0;i<3;i++)circle(845+i*35,87,10,['#ef7665','#f3b540','#20a092'][i])
  raise=wide?20:0
  }
  if(index===14){
@@ -217,7 +260,9 @@ function draw(canvas,index,post,mini=false,dimensions=$('size').value){
  const bnFace=mini?'Bangla':banglaFont(index)
  const font=(n,face,weight=700)=>{c.font=(['Display','Serif'].includes(face)?400:weight)+' '+n+'px '+bnFace+', "'+face+'",sans-serif'}
  c.textAlign=centered?'center':'left';c.textBaseline='middle'
- const mark=mini||$('marks').checked, top=(story?295:wide?54:117)+raise, bottom=lower|| (index===1?H*.70:foot-(wide?58:100))
+ const number=mini?'':numbered(post,posts.indexOf(post))
+ const badgeEnd=number?stamp(c,number,index,wide,story):0
+ const mark=mini||$('marks').checked, top=Math.max((story?295:wide?54:117)+raise,badgeEnd), bottom=lower|| (index===1?H*.70:foot-(wide?58:100))
  const space=bottom-top, m=mark?(wide?59:106):0, attr=post.author.trim(),maxW=1080-margin*2
  const face=mini?family:$('font').value||family
  const seg=new Intl.Segmenter(undefined,{granularity:'grapheme'})
@@ -256,7 +301,10 @@ function draw(canvas,index,post,mini=false,dimensions=$('size').value){
 }
 function brandFor(post){
  if(!$('autoLang').checked)return $('brand').value.trim()
- return (post.text.match(/[\u0980-\u09ff]/g)||[]).length>(post.text.match(/[A-Za-z]/g)||[]).length?bangla:english
+ return isBangla(post)?bangla:english
+}
+function isBangla(post){
+ return (post.text.match(/[\u0980-\u09ff]/g)||[]).length>(post.text.match(/[A-Za-z]/g)||[]).length
 }
 $('autoLang').onchange=()=>{render();storeBrand()}
 function render(){
@@ -266,8 +314,12 @@ function render(){
 
  let [width,height]=$('size').value.split(',')
  $('dimensions').textContent=(height==='630'?'Facebook':height==='1440'||height==='566'?'Instagram':'Facebook + Instagram')+' · '+width+' × '+height+' px'+(height==='1920'?' · Story margins included':'')
- let ok=draw($('art'),style,posts[pos])
- $('error').textContent=ok?'':!posts[pos].text.trim()?'Type a quote to begin.':'This text needs more space. Split it into shorter posts or choose a taller size.'
+ let invalid=Number.isNaN(firstNumber())
+ $('numberNow').textContent=numbered(posts[pos],pos)
+ $('numHelp').textContent=invalid?'Enter a number from 1 to 99999999.':'Counts up with each post. Clear to hide.'
+ $('numHelp').style.color=invalid?'#ab321d':''
+ let ok=draw($('art'),style,posts[pos])&&!invalid
+ $('error').textContent=invalid?'Check your starting number.':ok?'':!posts[pos].text.trim()?'Type a quote to begin.':'This text needs more space. Split it into shorter posts or choose a taller size.'
  for(let id of ['save','download','batch','all','sizes'])$(id).disabled=!ok||busy
  Array.from($('styles').children).forEach((b,i)=>b.classList.toggle('active',i===style))
 }
@@ -350,10 +402,14 @@ async function exportPosts(mode){
  for(let [i,t,dims] of jobs){
  button.textContent='Creating '+(++count)+' / '+jobs.length
  if(!draw(canvas,t,posts[i],false,dims))throw Error('Check post '+(i+1)+' for missing or long text.')
- let file=await png(canvas),name='Relay-'+String(i+1).padStart(2,'0')+'-'+themes[t][0]+'-'+canvas.width+'x'+canvas.height+'.png'
+ let file=await png(canvas),name='Relay-'+String((firstNumber()||1)+i).padStart(2,'0')+'-'+themes[t][0]+'-'+canvas.width+'x'+canvas.height+'.png'
  if(mode==='download')save(file,name);else zip.file(name,file)
  }
  if(mode!=='download')save(await zip.generateAsync({type:'blob'}),'Relay-'+(mode==='all'?'styles':mode==='sizes'?'sizes':'posts')+'.zip')
+ if(firstNumber()){
+ let next=firstNumber()+(mode==='batch'?posts.length:pos+1)
+ if(next<=99999999)try{localStorage.setItem('relay-next-post',String(next));resumeHint()}catch{}
+ }
  }catch(e){alert(e.message)}finally{busy=false;button.textContent=old;$('editor').inert=false;$('size').disabled=false;render()}
 }
 $('download').onclick=$('save').onclick=()=>exportPosts('download')
